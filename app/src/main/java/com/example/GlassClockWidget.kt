@@ -10,7 +10,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
-import android.util.TypedValue
+import android.util.SizeF
 import android.view.View
 import android.widget.RemoteViews
 import kotlinx.coroutines.CoroutineScope
@@ -33,6 +33,7 @@ class GlassClockWidget : AppWidgetProvider() {
             Intent.ACTION_DATE_CHANGED,
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_USER_PRESENT,
             AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> {
                 scheduleNextMinuteAlarm(context)
                 val manager = AppWidgetManager.getInstance(context)
@@ -121,6 +122,15 @@ class GlassClockWidget : AppWidgetProvider() {
             context.sendBroadcast(intent)
         }
 
+        fun canScheduleExactMinute(context: Context): Boolean {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+                alarmManager?.canScheduleExactAlarms() ?: false
+            } else {
+                true
+            }
+        }
+
         fun scheduleNextMinuteAlarm(context: Context) {
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
             val manager = AppWidgetManager.getInstance(context)
@@ -134,17 +144,12 @@ class GlassClockWidget : AppWidgetProvider() {
                 timeInMillis = System.currentTimeMillis()
                 add(Calendar.MINUTE, 1)
                 set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 120)
+                set(Calendar.MILLISECOND, 80)
             }
 
             val pendingIntent = buildAlarmPendingIntent(context)
             try {
-                val canExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    alarmManager.canScheduleExactAlarms()
-                } else {
-                    true
-                }
-                if (canExact) {
+                if (canScheduleExactMinute(context)) {
                     alarmManager.setExactAndAllowWhileIdle(
                         AlarmManager.RTC,
                         cal.timeInMillis,
@@ -203,6 +208,44 @@ class GlassClockWidget : AppWidgetProvider() {
             }
         }
 
+        private fun resolvePortraitDpSize(
+            options: Bundle?,
+            fallbackLayout: WidgetLayoutMode
+        ): Pair<Float, Float> {
+            if (options == null) {
+                return (fallbackLayout.cellsW * 84f) to (fallbackLayout.cellsH * 88f)
+            }
+            // На Android 12+ (включая HyperOS) точные размеры лежат в OPTION_APPWIDGET_SIZES
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                @Suppress("DEPRECATION")
+                val sizes = options.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
+                if (!sizes.isNullOrEmpty()) {
+                    // В портретной ориентации берём минимальную ширину / максимальную высоту или первый валидный размер
+                    val best = sizes.firstOrNull { it.width >= 40f && it.height >= 40f }
+                    if (best != null) {
+                        return best.width to best.height
+                    }
+                }
+            }
+            val minW = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0).toFloat()
+            val maxH = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0).toFloat()
+            val maxW = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0).toFloat()
+            val minH = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0).toFloat()
+
+            val w = when {
+                minW >= 40f -> minW
+                maxW >= 40f -> maxW
+                else -> fallbackLayout.cellsW * 84f
+            }
+            val h = when {
+                maxH >= 40f && minH >= 40f -> (minH + maxH) * 0.5f
+                maxH >= 40f -> maxH
+                minH >= 40f -> minH
+                else -> fallbackLayout.cellsH * 88f
+            }
+            return w to h
+        }
+
         private fun updateSingleWidgetBlocking(
             context: Context,
             manager: AppWidgetManager,
@@ -213,31 +256,51 @@ class GlassClockWidget : AppWidgetProvider() {
             val settings = prefs.load()
             val isDark = WidgetPrefs.isSystemDark(context)
 
-            val resolvedLayout = resolveEffectiveLayout(settings, options)
-            val layoutRes = layoutResourceFor(resolvedLayout)
-            val views = RemoteViews(context.packageName, layoutRes)
+            val (widgetDpW, widgetDpH) = resolvePortraitDpSize(options, settings.layoutMode)
+            val resolvedLayout = resolveEffectiveLayout(settings, widgetDpW, widgetDpH)
+            val views = RemoteViews(context.packageName, layoutResourceFor(resolvedLayout))
 
-            // Открытие настройщика по нажатию на виджет
             views.setOnClickPendingIntent(R.id.widget_root, buildOpenAppPendingIntent(context, appWidgetId))
 
-            // Настройка типографики (TextClock поддерживает 12/24ч автоматически из системы)
-            applyTypography(views, resolvedLayout, settings, isDark)
+            val hasWallpaper = prefs.hasValidWallpaper()
+            val useModeB = settings.glassMode == GlassMode.EXPERIMENTAL && hasWallpaper
 
-            // Попытка рендеринга Режима B; при отсутствии фото или любой ошибке — тихий откат на Режим A
-            val modeBApplied = if (settings.glassMode == GlassMode.EXPERIMENTAL && prefs.hasValidWallpaper()) {
-                tryApplyModeB(context, views, prefs, settings, isDark, appWidgetId, resolvedLayout, options)
+            // Основной путь: единый высокоточный рендер (многослойные Liquid Glass цифры + компактная подложка)
+            val renderedFrameOk = if (settings.glassDigitsEnabled || useModeB) {
+                tryApplyRenderedFrame(
+                    context = context,
+                    views = views,
+                    prefs = prefs,
+                    settings = settings,
+                    isDark = isDark,
+                    appWidgetId = appWidgetId,
+                    layoutMode = resolvedLayout,
+                    widgetDpW = widgetDpW,
+                    widgetDpH = widgetDpH,
+                    useModeB = useModeB,
+                    renderDigits = settings.glassDigitsEnabled
+                )
             } else {
                 false
             }
 
-            if (!modeBApplied) {
-                applyModeA(views, settings, isDark)
+            if (renderedFrameOk && settings.glassDigitsEnabled) {
+                // Скрываем нативный TextClock, чтобы не дублировались плоские белые цифры
+                views.setViewVisibility(R.id.clock_overlay_container, View.GONE)
+            } else {
+                // Фоллбэк (или если пользователь явно отключил Liquid Digits):
+                // безопасные авто-масштабируемые TextClock без обрезаний
+                views.setViewVisibility(R.id.clock_overlay_container, View.VISIBLE)
+                applyFallbackTypography(views, settings, isDark)
+                if (!renderedFrameOk) {
+                    applyModeADrawables(views, settings, isDark)
+                }
             }
 
             manager.updateAppWidget(appWidgetId, views)
         }
 
-        private fun tryApplyModeB(
+        private fun tryApplyRenderedFrame(
             context: Context,
             views: RemoteViews,
             prefs: WidgetPrefs,
@@ -245,62 +308,52 @@ class GlassClockWidget : AppWidgetProvider() {
             isDark: Boolean,
             appWidgetId: Int,
             layoutMode: WidgetLayoutMode,
-            options: Bundle?
+            widgetDpW: Float,
+            widgetDpH: Float,
+            useModeB: Boolean,
+            renderDigits: Boolean
         ): Boolean {
             return try {
-                val source = prefs.loadWallpaperBitmap(maxDimension = 1280) ?: return false
-                val density = context.resources.displayMetrics.density
+                val source = if (useModeB) prefs.loadWallpaperBitmap(maxDimension = 1280) else null
+                val aspect = (widgetDpW / widgetDpH.coerceAtLeast(1f)).coerceIn(0.36f, 4.4f)
 
-                val minW = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) ?: 0
-                val minH = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0) ?: 0
-                val aspect = if (minW > 40 && minH > 40) {
-                    (minW.toFloat() / minH.toFloat()).coerceIn(0.40f, 4.0f)
-                } else {
-                    layoutMode.aspectRatio
-                }
-
-                // Ограничиваем размер рендера для скорости и предсказуемой памяти
-                val longEdge = 460
+                val longEdge = 600
                 val targetW: Int
                 val targetH: Int
                 if (aspect >= 1f) {
                     targetW = longEdge
-                    targetH = (longEdge / aspect).roundToInt().coerceAtLeast(110)
+                    targetH = (longEdge / aspect).roundToInt().coerceAtLeast(120)
                 } else {
                     targetH = longEdge
-                    targetW = (longEdge * aspect).roundToInt().coerceAtLeast(110)
+                    targetW = (longEdge * aspect).roundToInt().coerceAtLeast(120)
                 }
 
-                val approxDpWidth = if (minW > 40) minW.toFloat() else (layoutMode.cellsW * 78f)
-                val cornerRadiusPx = (settings.cornerRadiusDp / approxDpWidth.coerceAtLeast(56f)) * targetW
-
-                val rendered = GlassRenderer.renderExperimentalGlass(
+                val rendered = GlassRenderer.renderWidgetFrame(
+                    context = context,
                     source = source,
                     targetWidth = targetW,
                     targetHeight = targetH,
-                    cornerRadiusPx = cornerRadiusPx,
                     settings = settings,
+                    layoutMode = layoutMode,
                     isDarkSystem = isDark,
-                    widgetCols = layoutMode.cellsW,
-                    widgetRows = layoutMode.cellsH
+                    nowMillis = System.currentTimeMillis(),
+                    renderDigits = renderDigits,
+                    includeModeB = useModeB && source != null
                 )
-                source.recycle()
+                source?.recycle()
 
-                // Скрываем слои Режима A — в Режиме B всё уже встроено в оптический слой
                 views.setViewVisibility(R.id.glass_layer_classic_base, View.GONE)
                 views.setViewVisibility(R.id.glass_layer_classic_sheen, View.GONE)
                 views.setViewVisibility(R.id.glass_layer_classic_border, View.GONE)
                 views.setViewVisibility(R.id.glass_layer_experimental, View.VISIBLE)
 
-                // Приоритет: FileProvider URI (без Binder-лимита 1 МБ)
                 val uri = GlassRenderer.savePlateAndGetUri(context, appWidgetId, rendered)
                 if (uri != null) {
                     views.setImageViewUri(R.id.glass_layer_experimental, uri)
                     rendered.recycle()
                     true
                 } else {
-                    // Резервный путь: компактный Bitmap в пределах лимита Binder
-                    val safeCopy = GlassRenderer.createBinderSafeCopy(rendered, maxPixels = 105_000)
+                    val safeCopy = GlassRenderer.createBinderSafeCopy(rendered, maxPixels = 108_000)
                     views.setImageViewBitmap(R.id.glass_layer_experimental, safeCopy)
                     if (safeCopy !== rendered) rendered.recycle()
                     true
@@ -312,17 +365,19 @@ class GlassClockWidget : AppWidgetProvider() {
             }
         }
 
-        /**
-         * Режим A — стабильное многослойное стекло через стандартные RemoteViews XML-drawables:
-         * 1. Основная полупрозрачная градиентная подложка (tint).
-         * 2. Верхний диагональный блик (specular highlight).
-         * 3. Тонкая внутренняя градиентная обводка-грань (ярче сверху-слева).
-         */
-        private fun applyModeA(
+        private fun applyModeADrawables(
             views: RemoteViews,
             settings: WidgetSettings,
             isDark: Boolean
         ) {
+            if (settings.plateStyle == PlateStyle.NONE) {
+                views.setViewVisibility(R.id.glass_layer_experimental, View.GONE)
+                views.setViewVisibility(R.id.glass_layer_classic_base, View.GONE)
+                views.setViewVisibility(R.id.glass_layer_classic_sheen, View.GONE)
+                views.setViewVisibility(R.id.glass_layer_classic_border, View.GONE)
+                return
+            }
+
             views.setViewVisibility(R.id.glass_layer_experimental, View.GONE)
             views.setViewVisibility(R.id.glass_layer_classic_base, View.VISIBLE)
             views.setViewVisibility(
@@ -334,7 +389,6 @@ class GlassClockWidget : AppWidgetProvider() {
                 if (settings.highlightEnabled) View.VISIBLE else View.GONE
             )
 
-            // Выбираем 1 из 3 радиусных наборов для плавного соответствия ползунку скругления
             val radiusTier = when {
                 settings.cornerRadiusDp < 20f -> 0
                 settings.cornerRadiusDp < 35f -> 1
@@ -377,7 +431,6 @@ class GlassClockWidget : AppWidgetProvider() {
                 1 -> R.drawable.glass_sheen_md
                 else -> R.drawable.glass_sheen_lg
             }
-
             val borderDrawable = when (radiusTier) {
                 0 -> R.drawable.glass_border_sm
                 1 -> R.drawable.glass_border_md
@@ -388,7 +441,7 @@ class GlassClockWidget : AppWidgetProvider() {
             views.setImageViewResource(R.id.glass_layer_classic_sheen, sheenDrawable)
             views.setImageViewResource(R.id.glass_layer_classic_border, borderDrawable)
 
-            val baseAlpha = (settings.glassOpacity.coerceIn(0.08f, 0.92f) * 255f).roundToInt().coerceIn(22, 240)
+            val baseAlpha = (settings.glassOpacity.coerceIn(0.06f, 0.90f) * 255f).roundToInt().coerceIn(18, 232)
             val sheenAlpha = (settings.borderBrightness * 145f).roundToInt().coerceIn(10, 175)
             val borderAlpha = (settings.borderBrightness * 230f).roundToInt().coerceIn(20, 245)
 
@@ -397,72 +450,62 @@ class GlassClockWidget : AppWidgetProvider() {
             views.setInt(R.id.glass_layer_classic_border, "setImageAlpha", borderAlpha)
         }
 
-        private fun applyTypography(
+        private fun applyFallbackTypography(
             views: RemoteViews,
-            layout: WidgetLayoutMode,
             settings: WidgetSettings,
             isDark: Boolean
         ) {
-            val scale = settings.digitScale.coerceIn(0.65f, 1.40f)
-            val textColor = settings.tintPreset.textColorArgb(isDark)
-            val baseDateColor = settings.tintPreset.dateColorArgb(isDark)
+            val baseText = settings.tintPreset.textColorArgb(isDark)
+            val digitAlpha = (settings.digitOpacity.coerceIn(0.25f, 1f) * 255f).roundToInt()
+            val textColor = Color.argb(
+                digitAlpha,
+                Color.red(baseText),
+                Color.green(baseText),
+                Color.blue(baseText)
+            )
+            val baseDate = settings.tintPreset.dateColorArgb(isDark)
             val dateAlpha = (settings.dateOpacity.coerceIn(0f, 1f) * 255f).roundToInt()
             val dateColor = Color.argb(
                 dateAlpha,
-                Color.red(baseDateColor),
-                Color.green(baseDateColor),
-                Color.blue(baseDateColor)
+                Color.red(baseDate),
+                Color.green(baseDate),
+                Color.blue(baseDate)
             )
 
-            val (timeSp, dateSp) = when (layout) {
-                WidgetLayoutMode.HORIZONTAL -> 44f to 12f
-                WidgetLayoutMode.VERTICAL -> 56f to 13f
-                WidgetLayoutMode.GRID_1X2 -> 42f to 11f
-                WidgetLayoutMode.GRID_2X1 -> 40f to 11.5f
-                WidgetLayoutMode.GRID_3X2 -> 64f to 13.5f
-                WidgetLayoutMode.GRID_2X3 -> 68f to 14f
-            }
-
-            if (layout.isStacked) {
-                views.setTextViewTextSize(R.id.clock_hours, TypedValue.COMPLEX_UNIT_SP, timeSp * scale)
-                views.setTextViewTextSize(R.id.clock_minutes, TypedValue.COMPLEX_UNIT_SP, timeSp * scale)
-                views.setTextColor(R.id.clock_hours, textColor)
-                views.setTextColor(R.id.clock_minutes, textColor)
-            } else {
-                views.setTextViewTextSize(R.id.clock_time, TypedValue.COMPLEX_UNIT_SP, timeSp * scale)
-                views.setTextColor(R.id.clock_time, textColor)
-            }
-
-            views.setTextViewTextSize(R.id.clock_date, TypedValue.COMPLEX_UNIT_SP, dateSp)
             views.setTextColor(R.id.clock_date, dateColor)
             views.setViewVisibility(
                 R.id.clock_date,
                 if (settings.dateOpacity <= 0.03f) View.GONE else View.VISIBLE
             )
+            try {
+                views.setTextColor(R.id.clock_time, textColor)
+            } catch (_: Exception) {
+            }
+            try {
+                views.setTextColor(R.id.clock_hours, textColor)
+                views.setTextColor(R.id.clock_minutes, textColor)
+            } catch (_: Exception) {
+            }
         }
 
         private fun resolveEffectiveLayout(
             settings: WidgetSettings,
-            options: Bundle?
+            dpW: Float,
+            dpH: Float
         ): WidgetLayoutMode {
-            if (!settings.autoAdaptLayoutOnResize || options == null) {
+            if (!settings.autoAdaptLayoutOnResize || dpW < 40f || dpH < 40f) {
                 return settings.layoutMode
             }
-            val minW = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
-            val minH = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
-            if (minW < 40 || minH < 40) return settings.layoutMode
-
-            val ratio = minW.toFloat() / minH.toFloat()
-            val selectedRatio = settings.layoutMode.aspectRatio
-            // Если пользователь явно не сильно менял размер — уважаем выбранный им пресет
-            if (abs(ratio - selectedRatio) < 0.55f) return settings.layoutMode
-
+            val ratio = dpW / dpH
+            if (abs(ratio - settings.layoutMode.aspectRatio) < 0.45f) {
+                return settings.layoutMode
+            }
             return when {
-                ratio >= 2.8f -> WidgetLayoutMode.HORIZONTAL
+                ratio >= 2.75f -> WidgetLayoutMode.HORIZONTAL
                 ratio >= 1.75f -> WidgetLayoutMode.GRID_2X1
                 ratio >= 1.25f -> WidgetLayoutMode.GRID_3X2
                 ratio >= 0.85f -> WidgetLayoutMode.VERTICAL
-                minW < 105 -> WidgetLayoutMode.GRID_1X2
+                dpW < 115f -> WidgetLayoutMode.GRID_1X2
                 else -> WidgetLayoutMode.GRID_2X3
             }
         }

@@ -2,7 +2,6 @@ package com.example
 
 import android.app.Application
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -21,7 +20,7 @@ data class MainUiState(
     val settings: WidgetSettings = WidgetSettings(),
     val backdrop: PreviewBackdrop = PreviewBackdrop.GRADIENT,
     val wallpaperPreviewBitmap: Bitmap? = null,
-    val experimentalPreviewBitmap: Bitmap? = null,
+    val renderedPreviewBitmap: Bitmap? = null,
     val isRenderingPreview: Boolean = false,
     val isSavingWallpaper: Boolean = false,
     val statusMessage: String? = null
@@ -51,6 +50,8 @@ class WidgetViewModel(application: Application) : AndroidViewModel(application) 
         }
         if (hasWall) {
             loadWallpaperPreviewAsync(initial)
+        } else {
+            schedulePreviewRender(initial, forcedBackdrop = PreviewBackdrop.GRADIENT)
         }
     }
 
@@ -74,6 +75,10 @@ class WidgetViewModel(application: Application) : AndroidViewModel(application) 
         }
         _uiState.update { it.copy(backdrop = resolved) }
         schedulePreviewRender(current.settings, forcedBackdrop = resolved)
+    }
+
+    fun refreshPreviewTick() {
+        schedulePreviewRender(_uiState.value.settings)
     }
 
     fun onWallpaperPicked(uri: Uri) {
@@ -117,19 +122,20 @@ class WidgetViewModel(application: Application) : AndroidViewModel(application) 
         prefs.clearWallpaper()
         val nextSettings = _uiState.value.settings.copy(wallpaperPath = null)
         prefs.save(nextSettings)
+        val nextBackdrop = if (_uiState.value.backdrop == PreviewBackdrop.CUSTOM_PHOTO) {
+            PreviewBackdrop.GRADIENT
+        } else {
+            _uiState.value.backdrop
+        }
         _uiState.update {
             it.copy(
                 settings = nextSettings,
                 wallpaperPreviewBitmap = null,
-                experimentalPreviewBitmap = null,
-                backdrop = if (it.backdrop == PreviewBackdrop.CUSTOM_PHOTO) {
-                    PreviewBackdrop.GRADIENT
-                } else {
-                    it.backdrop
-                },
+                backdrop = nextBackdrop,
                 statusMessage = "Фон удалён. Для Режима B активен безопасный откат на Режим A"
             )
         }
+        schedulePreviewRender(nextSettings, forcedBackdrop = nextBackdrop)
         scheduleWidgetUpdate(debounceMs = 40L)
     }
 
@@ -182,52 +188,49 @@ class WidgetViewModel(application: Application) : AndroidViewModel(application) 
         forcedBackdrop: PreviewBackdrop? = null
     ) {
         previewRenderJob?.cancel()
-        if (settings.glassMode != GlassMode.EXPERIMENTAL) {
-            _uiState.update { it.copy(isRenderingPreview = false) }
-            return
-        }
-
         val activeBackdrop = forcedBackdrop ?: _uiState.value.backdrop
         previewRenderJob = viewModelScope.launch {
             _uiState.update { it.copy(isRenderingPreview = true) }
-            delay(36L) // Лёгкий дебаунс для плавности слайдеров на 60+ fps
+            delay(32L)
 
             val app = getApplication<Application>()
             val isDark = WidgetPrefs.isSystemDark(app)
             val customSource = _uiState.value.wallpaperPreviewBitmap
+            val useModeB = settings.glassMode == GlassMode.EXPERIMENTAL && customSource != null
 
             val rendered = withContext(Dispatchers.Default) {
-                val sourceBitmap = when {
-                    customSource != null -> customSource
-                    activeBackdrop == PreviewBackdrop.CUSTOM_PHOTO -> null
-                    else -> null
-                } ?: return@withContext null
-
                 val layout = settings.layoutMode
                 val aspect = layout.aspectRatio
-                val longSide = 360
+                val longSide = 440
                 val w: Int
                 val h: Int
                 if (aspect >= 1f) {
                     w = longSide
-                    h = (longSide / aspect).roundToInt().coerceAtLeast(96)
+                    h = (longSide / aspect).roundToInt().coerceAtLeast(110)
                 } else {
                     h = longSide
-                    w = (longSide * aspect).roundToInt().coerceAtLeast(96)
+                    w = (longSide * aspect).roundToInt().coerceAtLeast(110)
                 }
-                val approxDpW = layout.cellsW * 78f
-                val cornerPx = (settings.cornerRadiusDp / approxDpW.coerceAtLeast(60f)) * w
+                val sourceForRender = if (useModeB && activeBackdrop != PreviewBackdrop.LIGHT) {
+                    customSource
+                } else if (useModeB) {
+                    customSource
+                } else {
+                    null
+                }
 
                 try {
-                    GlassRenderer.renderExperimentalGlass(
-                        source = sourceBitmap,
+                    GlassRenderer.renderWidgetFrame(
+                        context = app,
+                        source = sourceForRender,
                         targetWidth = w,
                         targetHeight = h,
-                        cornerRadiusPx = cornerPx,
                         settings = settings,
+                        layoutMode = layout,
                         isDarkSystem = isDark,
-                        widgetCols = layout.cellsW,
-                        widgetRows = layout.cellsH
+                        nowMillis = System.currentTimeMillis(),
+                        renderDigits = settings.glassDigitsEnabled,
+                        includeModeB = useModeB
                     )
                 } catch (_: Throwable) {
                     null
@@ -236,22 +239,10 @@ class WidgetViewModel(application: Application) : AndroidViewModel(application) 
 
             _uiState.update {
                 it.copy(
-                    experimentalPreviewBitmap = rendered,
+                    renderedPreviewBitmap = rendered,
                     isRenderingPreview = false
                 )
             }
-        }
-    }
-
-    /**
-     * Загружает встроенную текстуру превью только по запросу для удобства сравнения.
-     */
-    @Suppress("unused")
-    private fun decodeDrawableRes(resId: Int): Bitmap? {
-        return try {
-            BitmapFactory.decodeResource(getApplication<Application>().resources, resId)
-        } catch (_: Throwable) {
-            null
         }
     }
 }

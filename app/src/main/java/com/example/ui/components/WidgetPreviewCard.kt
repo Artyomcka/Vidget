@@ -48,18 +48,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -68,9 +64,7 @@ import com.example.GlassMode
 import com.example.MainUiState
 import com.example.PreviewBackdrop
 import com.example.R
-import com.example.TintPreset
 import com.example.WidgetLayoutMode
-import com.example.WidgetSettings
 import com.example.ui.theme.BodyFontFamily
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.LocalGlassPalette
@@ -84,19 +78,20 @@ fun WidgetPreviewCard(
     uiState: MainUiState,
     isDarkSystem: Boolean,
     onSelectBackdrop: (PreviewBackdrop) -> Unit,
+    onMinuteTick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val palette = LocalGlassPalette.current
     val settings = uiState.settings
 
-    // Тикер живого времени в превью
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
             nowMillis = System.currentTimeMillis()
             val delayToNextMinute = 60_000L - (nowMillis % 60_000L)
             delay(delayToNextMinute.coerceIn(1_000L, 60_000L))
+            onMinuteTick()
         }
     }
 
@@ -107,55 +102,49 @@ fun WidgetPreviewCard(
         val hh = SimpleDateFormat(if (is24h) "HH" else "hh", locale).format(date)
         val mm = SimpleDateFormat("mm", locale).format(date)
         val full = SimpleDateFormat(if (is24h) "HH:mm" else "h:mm", locale).format(date)
-        val dateStr = SimpleDateFormat("EEE, d MMM", locale).format(date).uppercase(locale)
-        val dateSplit = "${SimpleDateFormat("EEE", locale).format(date).uppercase(locale)}\n" +
-            SimpleDateFormat("d MMM", locale).format(date).uppercase(locale)
-        ClockTexts(full = full, hours = hh, minutes = mm, dateLine = dateStr, dateStacked = dateSplit)
+        val dateStr = SimpleDateFormat("EEE, d MMM", locale).format(date).uppercase(locale).replace(".", "")
+        Pair(full, Pair(hh to mm, dateStr))
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        // Контейнер живого превью поверх обоев
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(268.dp)
+                .height(276.dp)
                 .clip(RoundedCornerShape(28.dp))
                 .border(1.dp, palette.cardBorder, RoundedCornerShape(28.dp))
                 .testTag("live_preview_container"),
             contentAlignment = Alignment.Center
         ) {
-            // Слой фоновых обоев
             BackdropLayer(
                 backdrop = uiState.backdrop,
                 wallpaperBitmap = uiState.wallpaperPreviewBitmap,
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Мягкая верхняя/нижняя виньетка для читаемости служебных чипов превью
+            // Мягкая верхняя виньетка для бейджей
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            0f to Color.Black.copy(alpha = 0.22f),
-                            0.25f to Color.Transparent,
-                            0.78f to Color.Transparent,
-                            1f to Color.Black.copy(alpha = 0.25f)
+                            0f to Color.Black.copy(alpha = 0.24f),
+                            0.24f to Color.Transparent,
+                            0.82f to Color.Transparent,
+                            1f to Color.Black.copy(alpha = 0.22f)
                         )
                     )
             )
 
-            // Верхний статусный бейдж режима
             Row(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = Color.Black.copy(alpha = 0.42f),
+                    color = Color.Black.copy(alpha = 0.44f),
                     border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.30f))
                 ) {
                     Row(
@@ -180,8 +169,8 @@ fun WidgetPreviewCard(
                         Text(
                             text = when {
                                 uiState.isModeBFallingBack -> "Откат на Режим A (нет фото)"
-                                settings.glassMode == GlassMode.EXPERIMENTAL -> "Режим B • Оптика активна"
-                                else -> "Режим A • Классическое стекло"
+                                settings.glassMode == GlassMode.EXPERIMENTAL -> "Режим B • Преломление"
+                                else -> "Режим A • Жидкое стекло"
                             },
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                             color = Color.White
@@ -190,39 +179,106 @@ fun WidgetPreviewCard(
                 }
             }
 
-            // Бейдж текущей раскладки справа сверху
             Surface(
                 shape = CircleShape,
-                color = Color.Black.copy(alpha = 0.36f),
+                color = Color.Black.copy(alpha = 0.38f),
                 border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.24f)),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(14.dp)
             ) {
                 Text(
-                    text = "${settings.layoutMode.cellsW}×${settings.layoutMode.cellsH}",
+                    text = "${settings.layoutMode.cellsW}×${settings.layoutMode.cellsH} • ${settings.plateStyle.shortLabel}",
                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                     color = Color.White,
                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                 )
             }
 
-            // Сам предпросмотр виджета с пропорциями выбранной компоновки
-            LiveWidgetPlate(
-                settings = settings,
-                experimentalBitmap = uiState.experimentalPreviewBitmap,
-                useExperimentalBitmap = settings.glassMode == GlassMode.EXPERIMENTAL &&
-                    uiState.experimentalPreviewBitmap != null &&
-                    !uiState.isModeBFallingBack,
-                isDarkSystem = isDarkSystem,
-                clockTexts = timeParts,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 42.dp)
-            )
+            // WYSIWYG: показываем точно тот же Bitmap из GlassRenderer, что попадёт на рабочий стол!
+            val widthConstraint = when (settings.layoutMode) {
+                WidgetLayoutMode.HORIZONTAL -> 312.dp
+                WidgetLayoutMode.GRID_2X1 -> 220.dp
+                WidgetLayoutMode.GRID_3X2 -> 268.dp
+                WidgetLayoutMode.VERTICAL -> 184.dp
+                WidgetLayoutMode.GRID_2X3 -> 150.dp
+                WidgetLayoutMode.GRID_1X2 -> 108.dp
+            }
+
+            Box(
+                modifier = Modifier
+                    .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow))
+                    .padding(horizontal = 18.dp, vertical = 38.dp)
+                    .widthIn(max = widthConstraint)
+                    .fillMaxWidth()
+                    .aspectRatio(settings.layoutMode.aspectRatio),
+                contentAlignment = Alignment.Center
+            ) {
+                val frame = uiState.renderedPreviewBitmap
+                if (frame != null) {
+                    Image(
+                        bitmap = frame.asImageBitmap(),
+                        contentDescription = "Точное превью виджета Liquid Clock",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                // Если пользователь отключил Liquid Digits, показываем наложенный системный текст
+                if (!settings.glassDigitsEnabled) {
+                    val textColor = Color(settings.tintPreset.textColorArgb(isDarkSystem))
+                        .copy(alpha = settings.digitOpacity.coerceIn(0.25f, 1f))
+                    val dateColor = Color(settings.tintPreset.dateColorArgb(isDarkSystem))
+                        .copy(alpha = settings.dateOpacity.coerceIn(0f, 1f))
+
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(8.dp)
+                    ) {
+                        if (settings.layoutMode.isStacked) {
+                            Text(
+                                text = timeParts.second.first.first,
+                                fontFamily = DisplayFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 40.sp,
+                                lineHeight = 38.sp,
+                                color = textColor
+                            )
+                            Text(
+                                text = timeParts.second.first.second,
+                                fontFamily = DisplayFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 40.sp,
+                                lineHeight = 38.sp,
+                                color = textColor
+                            )
+                        } else {
+                            Text(
+                                text = timeParts.first,
+                                fontFamily = DisplayFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 42.sp,
+                                color = textColor
+                            )
+                        }
+                        if (settings.dateOpacity > 0.03f) {
+                            Text(
+                                text = timeParts.second.second,
+                                fontFamily = BodyFontFamily,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 11.sp,
+                                color = dateColor,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Переключатель фона превью
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -326,203 +382,6 @@ private fun BackdropLayer(
                 contentScale = ContentScale.Crop,
                 modifier = modifier
             )
-        }
-    }
-}
-
-private data class ClockTexts(
-    val full: String,
-    val hours: String,
-    val minutes: String,
-    val dateLine: String,
-    val dateStacked: String
-)
-
-@Composable
-private fun LiveWidgetPlate(
-    settings: WidgetSettings,
-    experimentalBitmap: Bitmap?,
-    useExperimentalBitmap: Boolean,
-    isDarkSystem: Boolean,
-    clockTexts: ClockTexts,
-    modifier: Modifier = Modifier
-) {
-    val layout = settings.layoutMode
-    val shape = RoundedCornerShape(settings.cornerRadiusDp.dp)
-    val tintArgb = settings.tintPreset.tintColorArgb(isDarkSystem)
-    val tintColor = Color(tintArgb)
-    val textColor = Color(settings.tintPreset.textColorArgb(isDarkSystem))
-    val dateColor = Color(settings.tintPreset.dateColorArgb(isDarkSystem))
-        .copy(alpha = settings.dateOpacity.coerceIn(0f, 1f))
-
-    // Ограничиваем размеры превью под выбранные пропорции сетки
-    val widthConstraint = when (layout) {
-        WidgetLayoutMode.HORIZONTAL -> 296.dp
-        WidgetLayoutMode.GRID_2X1 -> 208.dp
-        WidgetLayoutMode.GRID_3X2 -> 252.dp
-        WidgetLayoutMode.VERTICAL -> 170.dp
-        WidgetLayoutMode.GRID_2X3 -> 142.dp
-        WidgetLayoutMode.GRID_1X2 -> 98.dp
-    }
-
-    val shadowColor = if (settings.tintPreset.usesDarkInk(isDarkSystem)) {
-        Color.White.copy(alpha = 0.25f)
-    } else {
-        Color.Black.copy(alpha = 0.28f)
-    }
-
-    Box(
-        modifier = modifier
-            .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow))
-            .widthIn(max = widthConstraint)
-            .fillMaxWidth()
-            .aspectRatio(layout.aspectRatio)
-            .shadow(
-                elevation = 16.dp,
-                shape = shape,
-                ambientColor = Color.Black.copy(alpha = 0.25f),
-                spotColor = Color.Black.copy(alpha = 0.25f)
-            )
-            .clip(shape),
-        contentAlignment = Alignment.Center
-    ) {
-        if (useExperimentalBitmap && experimentalBitmap != null) {
-            // Реальный сгенерированный оптический фон (Режим B)
-            Image(
-                bitmap = experimentalBitmap.asImageBitmap(),
-                contentDescription = "Оптический фон матового стекла Режима B",
-                contentScale = ContentScale.FillBounds,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            // Многослойный фон Режима A
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(
-                                tintColor.copy(alpha = (settings.glassOpacity * 1.15f).coerceIn(0.08f, 0.92f)),
-                                tintColor.copy(alpha = (settings.glassOpacity * 0.78f).coerceIn(0.06f, 0.85f)),
-                                tintColor.copy(alpha = (settings.glassOpacity * 0.92f).coerceIn(0.07f, 0.88f))
-                            )
-                        )
-                    )
-            )
-            if (settings.highlightEnabled) {
-                // Верхний диагональный блик
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.linearGradient(
-                                0f to Color.White.copy(alpha = 0.36f * settings.borderBrightness),
-                                0.42f to Color.White.copy(alpha = 0.08f * settings.borderBrightness),
-                                1f to Color.Transparent
-                            )
-                        )
-                )
-                // Тонкая внутренняя градиентная обводка-грань
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .border(
-                            width = 1.4.dp,
-                            brush = Brush.linearGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.90f * settings.borderBrightness),
-                                    Color.White.copy(alpha = 0.22f * settings.borderBrightness),
-                                    Color(0xFFCDE9FF).copy(alpha = 0.55f * settings.borderBrightness)
-                                )
-                            ),
-                            shape = shape
-                        )
-                )
-            }
-        }
-
-        // Слой цифр и даты с учётом 6 компоновок
-        val scale = settings.digitScale.coerceIn(0.65f, 1.40f)
-        val timeShadow = Shadow(color = shadowColor, offset = Offset(0f, 3f), blurRadius = 10f)
-        val dateShadow = Shadow(color = shadowColor, offset = Offset(0f, 1f), blurRadius = 4f)
-
-        val baseTimeSp = when (layout) {
-            WidgetLayoutMode.HORIZONTAL -> 34f
-            WidgetLayoutMode.GRID_2X1 -> 33f
-            WidgetLayoutMode.GRID_3X2 -> 54f
-            WidgetLayoutMode.VERTICAL -> 46f
-            WidgetLayoutMode.GRID_2X3 -> 52f
-            WidgetLayoutMode.GRID_1X2 -> 34f
-        }
-        val baseDateSp = when (layout) {
-            WidgetLayoutMode.HORIZONTAL -> 10.5f
-            WidgetLayoutMode.GRID_2X1 -> 10.5f
-            WidgetLayoutMode.GRID_3X2 -> 12f
-            WidgetLayoutMode.VERTICAL -> 11.5f
-            WidgetLayoutMode.GRID_2X3 -> 12f
-            WidgetLayoutMode.GRID_1X2 -> 9.5f
-        }
-
-        val timeStyle = TextStyle(
-            fontFamily = DisplayFontFamily,
-            fontWeight = FontWeight.ExtraBold,
-            fontSize = (baseTimeSp * scale).sp,
-            lineHeight = (baseTimeSp * scale * 0.94f).sp,
-            letterSpacing = (-1.6).sp,
-            color = textColor,
-            shadow = timeShadow
-        )
-        val dateStyle = TextStyle(
-            fontFamily = BodyFontFamily,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = baseDateSp.sp,
-            letterSpacing = 1.2.sp,
-            color = dateColor,
-            shadow = dateShadow,
-            textAlign = TextAlign.Center
-        )
-
-        if (layout == WidgetLayoutMode.HORIZONTAL) {
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                Text(text = clockTexts.full, style = timeStyle, maxLines = 1)
-                if (settings.dateOpacity > 0.03f) {
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(text = clockTexts.dateLine, style = dateStyle, maxLines = 1)
-                }
-            }
-        } else if (layout.isStacked) {
-            Column(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Text(text = clockTexts.hours, style = timeStyle, maxLines = 1)
-                Text(text = clockTexts.minutes, style = timeStyle, maxLines = 1)
-                if (settings.dateOpacity > 0.03f) {
-                    Spacer(modifier = Modifier.height(if (layout == WidgetLayoutMode.GRID_2X3) 8.dp else 4.dp))
-                    Text(
-                        text = if (layout == WidgetLayoutMode.GRID_1X2) clockTexts.dateStacked else clockTexts.dateLine,
-                        style = dateStyle,
-                        maxLines = 2
-                    )
-                }
-            }
-        } else {
-            Column(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Text(text = clockTexts.full, style = timeStyle, maxLines = 1)
-                if (settings.dateOpacity > 0.03f) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(text = clockTexts.dateLine, style = dateStyle, maxLines = 1)
-                }
-            }
         }
     }
 }

@@ -1,90 +1,88 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:padding="4dp">
+    android:layout_height="match_parent">
 
-    <FrameLayout
+    <ImageView
+        android:id="@+id/glass_layer_experimental"
         android:layout_width="match_parent"
-        android:layout_height="match_parent">
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:scaleType="fitCenter"
+        android:visibility="gone" />
 
-        <ImageView
-            android:id="@+id/glass_layer_experimental"
+    <ImageView
+        android:id="@+id/glass_layer_classic_base"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:scaleType="fitXY"
+        android:src="@drawable/glass_classic_cool_md" />
+
+    <ImageView
+        android:id="@+id/glass_layer_classic_sheen"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:scaleType="fitXY"
+        android:src="@drawable/glass_sheen_md" />
+
+    <ImageView
+        android:id="@+id/glass_layer_classic_border"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:scaleType="fitXY"
+        android:src="@drawable/glass_border_md" />
+
+    <LinearLayout
+        android:id="@+id/clock_overlay_container"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="12dp"
+        android:visibility="gone">
+
+        <TextClock
+            android:id="@+id/clock_time"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:contentDescription="@null"
-            android:scaleType="fitXY"
-            android:visibility="gone" />
+            android:layout_height="0dp"
+            android:layout_weight="1.8"
+            android:autoSizeMaxTextSize="110sp"
+            android:autoSizeMinTextSize="16sp"
+            android:autoSizeStepGranularity="1sp"
+            android:autoSizeTextType="uniform"
+            android:fontFamily="@font/misans_clock_bold"
+            android:format12Hour="h:mm"
+            android:format24Hour="HH:mm"
+            android:gravity="center|bottom"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:textColor="#D9FFFFFF"
+            android:textStyle="bold"
+            tools:targetApi="o" />
 
-        <ImageView
-            android:id="@+id/glass_layer_classic_base"
+        <TextClock
+            android:id="@+id/clock_date"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:contentDescription="@null"
-            android:scaleType="fitXY"
-            android:src="@drawable/glass_classic_cool_md" />
-
-        <ImageView
-            android:id="@+id/glass_layer_classic_sheen"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:contentDescription="@null"
-            android:scaleType="fitXY"
-            android:src="@drawable/glass_sheen_md" />
-
-        <ImageView
-            android:id="@+id/glass_layer_classic_border"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:contentDescription="@null"
-            android:scaleType="fitXY"
-            android:src="@drawable/glass_border_md" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:orientation="vertical"
-            android:paddingHorizontal="18dp"
-            android:paddingVertical="14dp">
-
-            <TextClock
-                android:id="@+id/clock_time"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="@font/misans_clock_bold"
-                android:format12Hour="h:mm"
-                android:format24Hour="HH:mm"
-                android:includeFontPadding="false"
-                android:letterSpacing="-0.05"
-                android:maxLines="1"
-                android:shadowColor="#48000000"
-                android:shadowDx="0"
-                android:shadowDy="3"
-                android:shadowRadius="10"
-                android:textColor="#FFFFFF"
-                android:textSize="64sp"
-                android:textStyle="bold" />
-
-            <TextClock
-                android:id="@+id/clock_date"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:fontFamily="@font/misans_clock_medium"
-                android:format12Hour="EEE, d MMM"
-                android:format24Hour="EEE, d MMM"
-                android:includeFontPadding="false"
-                android:letterSpacing="0.10"
-                android:maxLines="1"
-                android:shadowColor="#38000000"
-                android:shadowDx="0"
-                android:shadowDy="1"
-                android:shadowRadius="4"
-                android:textAllCaps="true"
-                android:textColor="#E8F4FF"
-                android:textSize="13.5sp" />
-        </LinearLayout>
-    </FrameLayout>
+            android:layout_height="0dp"
+            android:layout_marginTop="4dp"
+            android:layout_weight="0.5"
+            android:autoSizeMaxTextSize="18sp"
+            android:autoSizeMinTextSize="8sp"
+            android:autoSizeStepGranularity="1sp"
+            android:autoSizeTextType="uniform"
+            android:fontFamily="@font/misans_clock_medium"
+            android:format12Hour="EEE, d MMM"
+            android:format24Hour="EEE, d MMM"
+            android:gravity="center|top"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:textAllCaps="true"
+            android:textColor="#CCE8F4FF"
+            tools:targetApi="o" />
+    </LinearLayout>
 </FrameLayout>

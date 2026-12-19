@@ -2,9 +2,12 @@ package com.example
 
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
+import android.content.Intent
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -37,11 +40,11 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddToHomeScreen
+import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.DashboardCustomize
@@ -59,9 +62,12 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -71,6 +77,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.components.GlassModeSelector
 import com.example.ui.components.GlassSectionCard
@@ -78,6 +87,7 @@ import com.example.ui.components.GlassSliderRow
 import com.example.ui.components.GlassSwitchRow
 import com.example.ui.components.LayoutModeStrip
 import com.example.ui.components.PlacementEditorCard
+import com.example.ui.components.PlateStyleSelector
 import com.example.ui.components.TintPresetGrid
 import com.example.ui.components.WidgetPreviewCard
 import com.example.ui.components.percentText
@@ -109,13 +119,28 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun LiquidClockStudioScreen(viewModel: WidgetViewModel) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val settings = uiState.settings
     val isDarkSystem = isSystemInDarkTheme()
     val palette = LocalGlassPalette.current
     val snackbarHostState = remember { SnackbarHostState() }
 
-    // Zero-permission Android Photo Picker
+    var hasExactAlarmPerm by remember {
+        mutableStateOf(GlassClockWidget.canScheduleExactMinute(context))
+    }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasExactAlarmPerm = GlassClockWidget.canScheduleExactMinute(context)
+                viewModel.refreshPreviewTick()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
@@ -130,7 +155,6 @@ private fun LiquidClockStudioScreen(viewModel: WidgetViewModel) {
         viewModel.consumeStatusMessage()
     }
 
-    // Проверка поддержки системного закрепления виджета на рабочий стол
     val canPinWidget = remember(context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val mgr = AppWidgetManager.getInstance(context)
@@ -149,7 +173,6 @@ private fun LiquidClockStudioScreen(viewModel: WidgetViewModel) {
                 )
             )
     ) {
-        // Мягкое фоновое световое пятно в эстетике жидкого стекла
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -210,7 +233,6 @@ private fun LiquidClockStudioScreen(viewModel: WidgetViewModel) {
                     ),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    // Заголовок студии
                     item(key = "header") {
                         Row(
                             modifier = Modifier
@@ -226,7 +248,7 @@ private fun LiquidClockStudioScreen(viewModel: WidgetViewModel) {
                                     color = MaterialTheme.colorScheme.onBackground
                                 )
                                 Text(
-                                    text = "Настройка стеклянных часов и оптики граней",
+                                    text = "Полупрозрачные стеклянные цифры и оптика граней",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -246,16 +268,17 @@ private fun LiquidClockStudioScreen(viewModel: WidgetViewModel) {
                         }
                     }
 
-                    // Живое превью с переключаемыми обоями
+                    // WYSIWYG живое превью (ровно тот же кадр, что идёт в виджет!)
                     item(key = "preview") {
                         WidgetPreviewCard(
                             uiState = uiState,
                             isDarkSystem = isDarkSystem,
-                            onSelectBackdrop = viewModel::setBackdrop
+                            onSelectBackdrop = viewModel::setBackdrop,
+                            onMinuteTick = viewModel::refreshPreviewTick
                         )
                     }
 
-                    // Переключатель двух режимов стекла
+                    // Режим стекла + стиль подложки
                     item(key = "mode_selector") {
                         GlassSectionCard(
                             title = "Режим стекла",
@@ -270,6 +293,35 @@ private fun LiquidClockStudioScreen(viewModel: WidgetViewModel) {
                                     }
                                 }
                             )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = "Стиль подложки",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            PlateStyleSelector(
+                                selectedStyle = settings.plateStyle,
+                                onSelect = { style ->
+                                    viewModel.updateSettings(debounceWidgetPush = false) {
+                                        it.copy(plateStyle = style)
+                                    }
+                                }
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = when (settings.plateStyle) {
+                                    PlateStyle.FIT_COMPACT ->
+                                        "Подложка плотно облегает цифры и дату — больше не занимает лишнее место на обоях."
+                                    PlateStyle.FULL ->
+                                        "Подложка заполняет всю ячейку виджета с аккуратным отступом под тень."
+                                    PlateStyle.NONE ->
+                                        "Чистые парящие стеклянные цифры прямо поверх ваших обоев, без рамки."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+
                             Spacer(modifier = Modifier.height(10.dp))
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
@@ -283,11 +335,11 @@ private fun LiquidClockStudioScreen(viewModel: WidgetViewModel) {
                                 Text(
                                     text = when {
                                         settings.glassMode == GlassMode.CLASSIC ->
-                                            "Режим A: честный многослойный градиент, внутренняя световая грань и верхний блик средствами RemoteViews. Максимальная стабильность на любом лаунчере."
+                                            "Режим A: многослойные полупрозрачные цифры со световой гранью и классическое стекло без зависимости от фото."
                                         uiState.isModeBFallingBack ->
-                                            "Фото не выбрано — виджет автоматически использует Режим A без падений. Выберите обои ниже, чтобы включить размытие, линзу граней и аберрацию."
+                                            "Фото не выбрано — виджет автоматически использует Режим A без падений. Выберите обои ниже, чтобы включить преломление внутри цифр и подложки."
                                         else ->
-                                            "Режим B: StackBlur, линзовое преломление (SDF), хроматическая аберрация R/B и шум матового стекла. Передаётся через FileProvider URI без лимита Binder."
+                                            "Режим B: преломление обоев внутри самих цифр и подложки, StackBlur, линза граней (SDF), хроматическая дисперсия R/B и шум."
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = if (uiState.isModeBFallingBack) {
@@ -341,7 +393,7 @@ private fun LiquidClockStudioScreen(viewModel: WidgetViewModel) {
 
                                 GlassSectionCard(
                                     title = "Оптика Режима B",
-                                    subtitle = "Реальное размытие, линза граней и дисперсия",
+                                    subtitle = "Размытие, линза граней и дисперсия",
                                     icon = Icons.Rounded.AutoAwesome
                                 ) {
                                     GlassSliderRow(
@@ -407,7 +459,7 @@ private fun LiquidClockStudioScreen(viewModel: WidgetViewModel) {
                             Spacer(modifier = Modifier.height(8.dp))
                             GlassSwitchRow(
                                 label = "Автоподстройка при растягивании",
-                                description = "Менять компоновку, если сильно изменить размер виджета на столе",
+                                description = "Менять компоновку и автоматически масштабировать шрифт под любой размер ячейки",
                                 checked = settings.autoAdaptLayoutOnResize,
                                 onCheckedChange = { enabled ->
                                     viewModel.updateSettings(debounceWidgetPush = false) {
@@ -423,7 +475,7 @@ private fun LiquidClockStudioScreen(viewModel: WidgetViewModel) {
                     item(key = "tint") {
                         GlassSectionCard(
                             title = "Оттенок стекла",
-                            subtitle = "Пресеты адаптируются к светлым и тёмным обоям",
+                            subtitle = "Окрашивает и подложку, и стеклянные цифры",
                             icon = Icons.Rounded.Palette
                         ) {
                             TintPresetGrid(
@@ -438,38 +490,116 @@ private fun LiquidClockStudioScreen(viewModel: WidgetViewModel) {
                         }
                     }
 
-                    // Основные ползунки формы и типографики
+                    // Цифры, геометрия и типографика
                     item(key = "sliders") {
                         GlassSectionCard(
-                            title = "Геометрия и типографика",
-                            subtitle = "Настройки сохраняются мгновенно",
+                            title = "Цифры Liquid Glass и форма",
+                            subtitle = "Авто-подгонка по границам — без обрезаний на любом размере",
                             icon = Icons.Rounded.Tune
                         ) {
-                            GlassSliderRow(
-                                label = "Прозрачность стекла",
-                                valueText = percentText(settings.glassOpacity),
-                                value = settings.glassOpacity,
-                                valueRange = 0.08f..0.88f,
-                                onValueChange = { v ->
-                                    viewModel.updateSettings { it.copy(glassOpacity = v) }
+                            GlassSwitchRow(
+                                label = "Многослойные стеклянные цифры",
+                                description = "Полупрозрачное тело, преломление обоев, внутренний блик и грань вместо плоского белого текста",
+                                checked = settings.glassDigitsEnabled,
+                                onCheckedChange = { enabled ->
+                                    viewModel.updateSettings(debounceWidgetPush = false) {
+                                        it.copy(glassDigitsEnabled = enabled)
+                                    }
                                 },
-                                testTag = "slider_glass_opacity"
+                                testTag = "switch_glass_digits"
                             )
+                            // Предлагаем точные будильники только на Android 12+ если выключены
+                            if (settings.glassDigitsEnabled && !hasExactAlarmPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = palette.warningBg,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Alarm,
+                                            contentDescription = null,
+                                            tint = palette.warningFg,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Точное обновление минут",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = palette.warningFg
+                                            )
+                                            Text(
+                                                text = "На HyperOS/Android 12+ разрешите точные будильники, чтобы стеклянные цифры менялись ровно в :00.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = palette.warningFg.copy(alpha = 0.9f)
+                                            )
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                try {
+                                                    val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                                                        data = Uri.parse("package:${context.packageName}")
+                                                    }
+                                                    context.startActivity(intent)
+                                                } catch (_: Exception) {
+                                                    viewModel.notifyStatus("Откройте настройки приложения → Будильники и напоминания")
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.heightIn(min = 48.dp)
+                                        ) {
+                                            Text("Включить", style = MaterialTheme.typography.labelMedium)
+                                        }
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                            }
+
                             GlassSliderRow(
-                                label = "Скругление углов",
-                                valueText = "${settings.cornerRadiusDp.roundToInt()} dp",
-                                value = settings.cornerRadiusDp,
-                                valueRange = 8f..48f,
+                                label = "Плотность (прозрачность) цифр",
+                                valueText = percentText(settings.digitOpacity),
+                                value = settings.digitOpacity,
+                                valueRange = 0.18f..0.96f,
                                 onValueChange = { v ->
-                                    viewModel.updateSettings { it.copy(cornerRadiusDp = v) }
+                                    viewModel.updateSettings { it.copy(digitOpacity = v) }
                                 },
-                                testTag = "slider_corner_radius"
+                                helperText = "Ниже — прозрачнее, сильнее видно обои сквозь цифры",
+                                testTag = "slider_digit_opacity"
                             )
+                            AnimatedVisibility(visible = settings.plateStyle != PlateStyle.NONE) {
+                                GlassSliderRow(
+                                    label = "Плотность подложки",
+                                    valueText = percentText(settings.glassOpacity),
+                                    value = settings.glassOpacity,
+                                    valueRange = 0.04f..0.88f,
+                                    onValueChange = { v ->
+                                        viewModel.updateSettings { it.copy(glassOpacity = v) }
+                                    },
+                                    testTag = "slider_glass_opacity"
+                                )
+                            }
+                            AnimatedVisibility(visible = settings.plateStyle != PlateStyle.NONE) {
+                                GlassSliderRow(
+                                    label = "Скругление углов",
+                                    valueText = "${settings.cornerRadiusDp.roundToInt()} dp",
+                                    value = settings.cornerRadiusDp,
+                                    valueRange = 8f..48f,
+                                    onValueChange = { v ->
+                                        viewModel.updateSettings { it.copy(cornerRadiusDp = v) }
+                                    },
+                                    testTag = "slider_corner_radius"
+                                )
+                            }
                             GlassSliderRow(
-                                label = "Размер цифр",
+                                label = "Масштаб цифр внутри рамки",
                                 valueText = "${(settings.digitScale * 100f).roundToInt()}%",
                                 value = settings.digitScale,
-                                valueRange = 0.65f..1.40f,
+                                valueRange = 0.65f..1.35f,
                                 onValueChange = { v ->
                                     viewModel.updateSettings { it.copy(digitScale = v) }
                                 },
@@ -487,7 +617,7 @@ private fun LiquidClockStudioScreen(viewModel: WidgetViewModel) {
                             )
                             GlassSwitchRow(
                                 label = "Обводка и верхний блик",
-                                description = "Объёмная грань стекла сверху-слева",
+                                description = "Объёмная световая грань на подложке и цифрах",
                                 checked = settings.highlightEnabled,
                                 onCheckedChange = { enabled ->
                                     viewModel.updateSettings(debounceWidgetPush = false) {
@@ -511,7 +641,6 @@ private fun LiquidClockStudioScreen(viewModel: WidgetViewModel) {
                         }
                     }
 
-                    // Компактная подсказка про MiSans
                     item(key = "font_note") {
                         Surface(
                             shape = RoundedCornerShape(18.dp),
@@ -520,7 +649,7 @@ private fun LiquidClockStudioScreen(viewModel: WidgetViewModel) {
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "Шрифт: подключён нео-гротеск с fallback из коробки. Чтобы заменить на оригинальный MiSans Heavy / Bold / Medium, положите файлы в res/font/ согласно инструкции в README.md.",
+                                text = "Шрифт: используется встроенный нео-гротеск с fallback из коробки. Чтобы подключить оригинальный MiSans Heavy / Bold / Medium, положите файлы в res/font/ по инструкции в README.md.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(14.dp)

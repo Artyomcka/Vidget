@@ -20,6 +20,12 @@ enum class GlassMode(val label: String, val shortLabel: String) {
     EXPERIMENTAL("Максимальное стекло", "Режим B")
 }
 
+enum class PlateStyle(val label: String, val shortLabel: String) {
+    FIT_COMPACT("По размеру цифр", "Компакт"),
+    FULL("На весь блок", "Полный"),
+    NONE("Без подложки", "Чистые")
+}
+
 enum class WidgetLayoutMode(
     val label: String,
     val shortLabel: String,
@@ -45,24 +51,24 @@ enum class TintPreset(val label: String, val shortLabel: String) {
     AUTO_SYSTEM("Авто под тему", "Авто");
 
     fun tintColorArgb(isDarkSystem: Boolean): Int = when (this) {
-        COOL_CLEAR -> Color.rgb(220, 238, 255)
+        COOL_CLEAR -> Color.rgb(218, 238, 255)
         WARM_MILKY -> Color.rgb(255, 245, 232)
-        DARK_SMOKED -> Color.rgb(20, 28, 42)
-        AUTO_SYSTEM -> if (isDarkSystem) Color.rgb(24, 34, 52) else Color.rgb(242, 247, 255)
+        DARK_SMOKED -> Color.rgb(18, 26, 40)
+        AUTO_SYSTEM -> if (isDarkSystem) Color.rgb(22, 32, 50) else Color.rgb(240, 246, 255)
     }
 
     fun textColorArgb(isDarkSystem: Boolean): Int = when (this) {
-        COOL_CLEAR -> Color.rgb(255, 255, 255)
-        WARM_MILKY -> Color.rgb(255, 252, 247)
-        DARK_SMOKED -> Color.rgb(242, 246, 252)
-        AUTO_SYSTEM -> if (isDarkSystem) Color.rgb(245, 248, 255) else Color.rgb(22, 30, 44)
+        COOL_CLEAR -> Color.rgb(245, 251, 255)
+        WARM_MILKY -> Color.rgb(255, 250, 242)
+        DARK_SMOKED -> Color.rgb(232, 240, 252)
+        AUTO_SYSTEM -> if (isDarkSystem) Color.rgb(242, 247, 255) else Color.rgb(24, 34, 52)
     }
 
     fun dateColorArgb(isDarkSystem: Boolean): Int = when (this) {
-        COOL_CLEAR -> Color.rgb(232, 244, 255)
+        COOL_CLEAR -> Color.rgb(232, 245, 255)
         WARM_MILKY -> Color.rgb(255, 243, 224)
         DARK_SMOKED -> Color.rgb(212, 224, 242)
-        AUTO_SYSTEM -> if (isDarkSystem) Color.rgb(210, 224, 244) else Color.rgb(42, 54, 72)
+        AUTO_SYSTEM -> if (isDarkSystem) Color.rgb(212, 226, 246) else Color.rgb(40, 54, 74)
     }
 
     fun usesDarkInk(isDarkSystem: Boolean): Boolean =
@@ -78,19 +84,22 @@ enum class PreviewBackdrop(val label: String) {
 
 data class WidgetSettings(
     val glassMode: GlassMode = GlassMode.CLASSIC,
+    val plateStyle: PlateStyle = PlateStyle.FIT_COMPACT,
+    val glassDigitsEnabled: Boolean = true,
+    val digitOpacity: Float = 0.50f,
     val layoutMode: WidgetLayoutMode = WidgetLayoutMode.GRID_3X2,
     val autoAdaptLayoutOnResize: Boolean = true,
-    val glassOpacity: Float = 0.30f,
+    val glassOpacity: Float = 0.24f,
     val cornerRadiusDp: Float = 28f,
     val digitScale: Float = 1.0f,
     val dateOpacity: Float = 0.85f,
     val tintPreset: TintPreset = TintPreset.COOL_CLEAR,
     val highlightEnabled: Boolean = true,
-    val borderBrightness: Float = 0.72f,
-    val blurRadius: Float = 22f,
-    val lensDistortion: Float = 0.58f,
-    val chromaticAberration: Float = 0.45f,
-    val noiseStrength: Float = 0.20f,
+    val borderBrightness: Float = 0.78f,
+    val blurRadius: Float = 20f,
+    val lensDistortion: Float = 0.62f,
+    val chromaticAberration: Float = 0.52f,
+    val noiseStrength: Float = 0.18f,
     val wallpaperPath: String? = null,
     val cropCenterX: Float = 0.50f,
     val cropCenterY: Float = 0.28f,
@@ -111,23 +120,28 @@ class WidgetPrefs(private val context: Context) {
         return WidgetSettings(
             glassMode = GlassMode.entries.getOrNull(prefs.getInt(KEY_GLASS_MODE, 0))
                 ?: GlassMode.CLASSIC,
+            plateStyle = PlateStyle.entries.getOrNull(
+                prefs.getInt(KEY_PLATE_STYLE, PlateStyle.FIT_COMPACT.ordinal)
+            ) ?: PlateStyle.FIT_COMPACT,
+            glassDigitsEnabled = prefs.getBoolean(KEY_GLASS_DIGITS_ENABLED, true),
+            digitOpacity = prefs.getFloat(KEY_DIGIT_OPACITY, 0.50f).coerceIn(0.18f, 0.96f),
             layoutMode = WidgetLayoutMode.entries.getOrNull(
                 prefs.getInt(KEY_LAYOUT_MODE, WidgetLayoutMode.GRID_3X2.ordinal)
             ) ?: WidgetLayoutMode.GRID_3X2,
             autoAdaptLayoutOnResize = prefs.getBoolean(KEY_AUTO_ADAPT_LAYOUT, true),
-            glassOpacity = prefs.getFloat(KEY_GLASS_OPACITY, 0.30f).coerceIn(0.06f, 0.90f),
+            glassOpacity = prefs.getFloat(KEY_GLASS_OPACITY, 0.24f).coerceIn(0.04f, 0.88f),
             cornerRadiusDp = prefs.getFloat(KEY_CORNER_RADIUS_DP, 28f).coerceIn(8f, 48f),
-            digitScale = prefs.getFloat(KEY_DIGIT_SCALE, 1.0f).coerceIn(0.65f, 1.40f),
+            digitScale = prefs.getFloat(KEY_DIGIT_SCALE, 1.0f).coerceIn(0.65f, 1.35f),
             dateOpacity = prefs.getFloat(KEY_DATE_OPACITY, 0.85f).coerceIn(0.0f, 1.0f),
             tintPreset = TintPreset.entries.getOrNull(
                 prefs.getInt(KEY_TINT_PRESET, TintPreset.COOL_CLEAR.ordinal)
             ) ?: TintPreset.COOL_CLEAR,
             highlightEnabled = prefs.getBoolean(KEY_HIGHLIGHT_ENABLED, true),
-            borderBrightness = prefs.getFloat(KEY_BORDER_BRIGHTNESS, 0.72f).coerceIn(0.05f, 1.0f),
-            blurRadius = prefs.getFloat(KEY_BLUR_RADIUS, 22f).coerceIn(4f, 40f),
-            lensDistortion = prefs.getFloat(KEY_LENS_DISTORTION, 0.58f).coerceIn(0.0f, 1.0f),
-            chromaticAberration = prefs.getFloat(KEY_CHROMATIC_ABERRATION, 0.45f).coerceIn(0.0f, 1.0f),
-            noiseStrength = prefs.getFloat(KEY_NOISE_STRENGTH, 0.20f).coerceIn(0.0f, 0.80f),
+            borderBrightness = prefs.getFloat(KEY_BORDER_BRIGHTNESS, 0.78f).coerceIn(0.05f, 1.0f),
+            blurRadius = prefs.getFloat(KEY_BLUR_RADIUS, 20f).coerceIn(4f, 40f),
+            lensDistortion = prefs.getFloat(KEY_LENS_DISTORTION, 0.62f).coerceIn(0.0f, 1.0f),
+            chromaticAberration = prefs.getFloat(KEY_CHROMATIC_ABERRATION, 0.52f).coerceIn(0.0f, 1.0f),
+            noiseStrength = prefs.getFloat(KEY_NOISE_STRENGTH, 0.18f).coerceIn(0.0f, 0.80f),
             wallpaperPath = savedPath,
             cropCenterX = prefs.getFloat(KEY_CROP_CENTER_X, 0.50f).coerceIn(0.0f, 1.0f),
             cropCenterY = prefs.getFloat(KEY_CROP_CENTER_Y, 0.28f).coerceIn(0.0f, 1.0f),
@@ -140,11 +154,14 @@ class WidgetPrefs(private val context: Context) {
     fun save(settings: WidgetSettings) {
         prefs.edit()
             .putInt(KEY_GLASS_MODE, settings.glassMode.ordinal)
+            .putInt(KEY_PLATE_STYLE, settings.plateStyle.ordinal)
+            .putBoolean(KEY_GLASS_DIGITS_ENABLED, settings.glassDigitsEnabled)
+            .putFloat(KEY_DIGIT_OPACITY, settings.digitOpacity.coerceIn(0.18f, 0.96f))
             .putInt(KEY_LAYOUT_MODE, settings.layoutMode.ordinal)
             .putBoolean(KEY_AUTO_ADAPT_LAYOUT, settings.autoAdaptLayoutOnResize)
-            .putFloat(KEY_GLASS_OPACITY, settings.glassOpacity.coerceIn(0.06f, 0.90f))
+            .putFloat(KEY_GLASS_OPACITY, settings.glassOpacity.coerceIn(0.04f, 0.88f))
             .putFloat(KEY_CORNER_RADIUS_DP, settings.cornerRadiusDp.coerceIn(8f, 48f))
-            .putFloat(KEY_DIGIT_SCALE, settings.digitScale.coerceIn(0.65f, 1.40f))
+            .putFloat(KEY_DIGIT_SCALE, settings.digitScale.coerceIn(0.65f, 1.35f))
             .putFloat(KEY_DATE_OPACITY, settings.dateOpacity.coerceIn(0.0f, 1.0f))
             .putInt(KEY_TINT_PRESET, settings.tintPreset.ordinal)
             .putBoolean(KEY_HIGHLIGHT_ENABLED, settings.highlightEnabled)
@@ -291,6 +308,9 @@ class WidgetPrefs(private val context: Context) {
         private const val WALLPAPER_FILENAME = "wallpaper_source.jpg"
 
         private const val KEY_GLASS_MODE = "glass_mode"
+        private const val KEY_PLATE_STYLE = "plate_style"
+        private const val KEY_GLASS_DIGITS_ENABLED = "glass_digits_enabled"
+        private const val KEY_DIGIT_OPACITY = "digit_opacity"
         private const val KEY_LAYOUT_MODE = "layout_mode"
         private const val KEY_AUTO_ADAPT_LAYOUT = "auto_adapt_layout"
         private const val KEY_GLASS_OPACITY = "glass_opacity"
