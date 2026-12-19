@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Псевдоним среднего начертания для даты и подписей (MiSans Medium / Regular).
+  Чтобы подключить оригинальный MiSans:
+  1. Поместите misans_medium.ttf в app/src/main/res/font/
+  2. Замените @font/inter ниже на @font/misans_medium.
+-->
+<font-family xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="UnusedAttribute">
+    <font
+        android:font="@font/inter"
+        android:fontStyle="normal"
+        android:fontWeight="500"
+        tools:targetApi="o" />
+    <font
+        android:font="@font/inter"
+        android:fontStyle="normal"
+        android:fontWeight="600"
+        tools:targetApi="o" />
+</font-family>

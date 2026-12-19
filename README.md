@@ -1,11 +1,49 @@
-<div align="center">
+# Liquid Clock
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Android-приложение и кастомный виджет часов в стиле современного матового стекла (**Liquid Glass**) с двумя параллельными режимами рендеринга, 6 компоновками и интерактивным редактором позиции на сетке экрана 1:1.
 
-  <h1>Built with AI Studio</h2>
+## Два режима стекла
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+1. **Режим A — «Классическое стекло» (стабильная база по умолчанию)**
+   - Чистые многослойные XML-drawables внутри `RemoteViews` без рискованных API.
+   - Полупрозрачная градиентная подложка (tint), верхний диагональный блик и тонкая внутренняя обводка-грань.
+   - Работает на любых лаунчерах Android 7–15 с мгновенной отрисовкой.
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+2. **Режим B — «Максимальное стекло» (экспериментальный оптический движок)**
+   - Использует системный **Photo Picker** (без широких разрешений `READ_MEDIA_IMAGES` / `READ_EXTERNAL_STORAGE`).
+   - В `MainActivity` доступен интерактивный **макет экрана 1:1** с сеткой `4×6` / `5×6`, где можно тапом или перетаскиванием поставить рамку виджета ровно туда, где он лежит на рабочем столе.
+   - `GlassRenderer` выполняет на чистом Kotlin (без устаревшего RenderScript):
+     - точный кроп по координатам сетки с запасом (bleed margin),
+     - быстрый **StackBlur**,
+     - расчёт поля расстояний (SDF) и линзовое смещение граней (**Edge Lens**),
+     - хроматическую аберрацию (смещение R/B каналов по нормали кромки),
+     - монохромный шум матового стекла и световую кромку.
+   - Готовый PNG сохраняется во внутренний кэш и передаётся через `FileProvider` URI (обход лимита Binder `~1 МБ` в `RemoteViews`). При сбое пробует компактный `Bitmap`, а при отсутствии фото или ошибке — **тихо откатывается на Режим A**.
 
-</div>
+## Подключение шрифта MiSans
+
+Из коробки проект компилируется и выглядит аккуратно благодаря встроенным локальным шрифтам-аналогам (`plus_jakarta_sans.ttf` и `inter.ttf` в `app/src/main/res/font/`).
+
+Чтобы подключить оригинальный **MiSans**:
+
+1. Положите файлы шрифтов в `app/src/main/res/font/` (имена строго в нижнем регистре):
+   - `misans_heavy.ttf` (или `misans_bold.ttf`)
+   - `misans_medium.ttf`
+2. Откройте `app/src/main/res/font/misans_clock_bold.xml` и замените `@font/plus_jakarta_sans` на `@font/misans_heavy`.
+3. Откройте `app/src/main/res/font/misans_clock_medium.xml` и замените `@font/inter` на `@font/misans_medium`.
+4. При желании обновите `DisplayFontFamily` / `BodyFontFamily` в `app/src/main/java/com/example/ui/theme/Type.kt`.
+
+## Компоновки виджета
+
+- Горизонтальный (`4×1`)
+- Вертикальный (`2×2`)
+- Узкий (`1×2`)
+- Пилюля (`2×1`)
+- Карточка (`3×2`)
+- Постер (`2×3`)
+
+Включён `resizeMode="horizontal|vertical"` и опциональная автоподстройка компоновки при сильном изменении размеров виджета на рабочем столе.
+
+## Автоматическая сборка (GitHub Actions)
+
+Workflow находится в `.github/workflows/build.yml` — при push/PR собирается `debug APK` и публикуется артефакт `liquid-clock-debug-apk`.

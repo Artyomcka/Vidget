@@ -1,0 +1,6 @@
+{
+  "name": "Liquid Clock",
+  "description": "Виджет часов в стиле матового стекла с двумя режимами рендеринга, 6 компоновками и интерактивным редактором позиции обоев.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

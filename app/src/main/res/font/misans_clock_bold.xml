@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Псевдоним жирного начертания для цифр часов (MiSans Heavy / Bold).
+  Чтобы подключить оригинальный MiSans:
+  1. Поместите misans_heavy.ttf и misans_bold.ttf в app/src/main/res/font/
+  2. Замените @font/plus_jakarta_sans ниже на @font/misans_heavy (или @font/misans_bold).
+-->
+<font-family xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="UnusedAttribute">
+    <font
+        android:font="@font/plus_jakarta_sans"
+        android:fontStyle="normal"
+        android:fontWeight="700"
+        tools:targetApi="o" />
+    <font
+        android:font="@font/plus_jakarta_sans"
+        android:fontStyle="normal"
+        android:fontWeight="800"
+        tools:targetApi="o" />
+</font-family>

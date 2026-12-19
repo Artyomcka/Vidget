@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Liquid Clock</string>
+    <string name="widget_description">Часы в стиле матового стекла с двумя режимами рендеринга и 6 компоновками.</string>
+    <string name="cd_clock_widget">Виджет стеклянных часов Liquid Clock</string>
+    <string name="cd_pick_wallpaper">Выбрать обои через галерею</string>
+    <string name="cd_apply_widget">Применить настройки и обновить виджет</string>
+    <string name="cd_pin_widget">Закрепить виджет на рабочем столе</string>
+    <string name="cd_clear_wallpaper">Удалить выбранное фото</string>
+    <string name="cd_preview_wallpaper">Интерактивный макет рабочего стола для позиционирования виджета</string>
+</resources>
